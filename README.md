@@ -18,6 +18,68 @@
   <a href="https://t.me/unicarom">💬 Telegram</a>
 </p>
 
+---
+
+# 📱 Samsung Galaxy S20 Ultra 5G Exynos (`z3s`) — One UI 9.0 (`2026-12-05`)
+
+Готова кастомна прошивка **UN1CA 5.0.0 (One UI 9.0 / Android 17)** для **Samsung Galaxy S20 Ultra 5G Exynos (`z3s` / `SM-G988B` / `SM-G988N`)** із патчем безпеки від **5 грудня 2026 року (`2026-12-05`)**.
+
+Custom **UN1CA 5.0.0 (One UI 9.0 / Android 17, API 37)** firmware build & reproducible source tree for **Samsung Galaxy S20 Ultra 5G Exynos (`z3s` / `SM-G988B` / `SM-G988N`)** featuring the **`2026-12-05`** Android Security Patch Level.
+
+### 🧾 Специфікації збірки / Build Specifications
+| Параметр / Property | Значення / Value |
+| :--- | :--- |
+| **Пристрій / Device** | Samsung Galaxy S20 Ultra 5G Exynos (`z3s` / `SM-G988B` / `SM-G988N`) |
+| **ОС / OS** | One UI 9.0 (Android 17, API 37) |
+| **Донор системи / System Donor** | Galaxy S26+ Exynos (`SM-S947B`, `S947BXXS7BZL3`) |
+| **Цільова база / Target Base** | Galaxy S20 Ultra (`SM-G988B`, `G988BXXSNHYB1`) |
+| **Рівень патчу безпеки / Security Patch** | **`2026-12-05`** (TEEgris Keymaster 4.0 vendor-safe via `prophide`) |
+| **Версія збірки / Build File** | `UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip` (`7,578,061,887` B / ~7.1 GB) |
+| **SHA-256 (повний `.zip`)** | `b2866222f02602f21eaf8f8cf43364c0aa438109d1e81dce66525b8267493448` |
+| **MD5 (повний `.zip`)** | `69a5753ca6ef0b2df15802dc165f1386` |
+
+### ⬇️ Завантаження / Downloads
+- **GitHub Release (основне сховище / primary archive):** [**`v5.0.0-20261225-z3s`**](https://github.com/colda-ngel/UN1CA-OneUI9-z3s/releases/tag/v5.0.0-20261225-z3s)  
+  *(Через ліміт GitHub 2 GiB на один файл прошивку збережено у 4 частинах `.zip.001`–`.zip.004` разом із `SHA256SUMS.txt` та `BenlyROM_SM-G988B_OdinPack.tar`.)*
+- **GoFile Mirror (єдиним файлом / single-file mirror):** <https://gofile.io/d/o18XlCQQ>
+
+### 🧩 Як об'єднати частини `.zip.001`–`.zip.004` / Reassembling Split Parts
+> **Важливо / Important:** **Не розпаковуйте** вміст самої прошивки (`boot.img`, `system.new.dat.br` тощо)! Об'єднайте 4 частини в один підписаний файл `UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip` і перевірте `SHA-256` перед прошиванням у TWRP.  
+> Do **not** extract the inner files of the ROM ZIP — only join `.001`..`.004` back into the single SignApk-signed `UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip`.
+
+- **Linux / macOS / Termux:**
+  ```bash
+  cat UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip.00* > UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip
+  sha256sum UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip
+  # Очікується / Expected: b2866222f02602f21eaf8f8cf43364c0aa438109d1e81dce66525b8267493448
+  ```
+- **Windows (CMD):**
+  ```bat
+  copy /b UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip.001 + UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip.002 + UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip.003 + UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip.004 UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip
+  certutil -hashfile UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip SHA256
+  ```
+- **Windows (7-Zip GUI):** Правий клік на `.zip.001` → **7-Zip** → **Combine files...** (Об'єднати файли) → отримаєте `UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip`.
+
+### ⚡ Інструкція зі встановлення (Clean Flash)
+1. Переконайтеся, що завантажувач (Bootloader) розблоковано, а на пристрої встановлено останній стоковий бутлоадер/модем (`G988BXXSNHYB1` або новіший).
+2. За потреби прошийте `BenlyROM_SM-G988B_OdinPack.tar` (TWRP + `vbmeta`) через **Odin** у слот `AP` та одразу завантажтесь у TWRP.
+3. У **TWRP**: виконайте **Wipe → Format Data** (введіть `yes`) → **Reboot to Recovery**.
+4. Скопіюйте `UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip` на телефон / SD-карту / USB-OTG (або використайте `adb sideload`).
+5. Встановіть архів через **Install**, після завершення натисніть **Reboot System** (перше завантаження One UI 9.0 триває 5–10 хвилин).
+
+### 🛠️ Самостійна збірка (Non-Root Userspace Build on Ubuntu 24.04)
+У цій гілці реалізовано повністю безрутове розпакування образів EROFS/EXT4 (`scripts/userspace_unpack.py`), патч безпеки `2026-12-05` (`unica/patches/__props/customize.sh`) та оптимізацію розміру під стоковий `super` розділ `z3s` (`target/z3s/debloat.sh`):
+```bash
+git clone --recurse-submodules https://github.com/colda-ngel/UN1CA-OneUI9-z3s.git
+cd UN1CA-OneUI9-z3s
+source buildenv.sh z3s
+run_cmd download_fw
+run_cmd extract_fw
+run_cmd make_rom
+```
+
+---
+
 # What is UN1CA?
 UN1CA is a work-in-progress custom firmware for Samsung Galaxy devices, designed to provide a refined, optimized and more rich One UI experience.
 It is based on the latest and greatest iteration of Samsung's UX and it integrates numerous improvements, optimizations and exclusive features.

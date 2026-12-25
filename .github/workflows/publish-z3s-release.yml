@@ -1,0 +1,98 @@
+name: Publish z3s Release Assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'dry_run or publish'
+        required: true
+        default: 'publish'
+      release_tag:
+        description: 'Target release tag'
+        required: true
+        default: 'v5.0.0-20261225-z3s'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      MODE: ${{ inputs.mode }}
+    steps:
+      - name: Check release access
+        run: |
+          set -euo pipefail
+          if ! gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG not found on $GITHUB_REPOSITORY"
+            if [ "$MODE" = "dry_run" ]; then
+              echo "Dry run complete (workflow_dispatch and GITHUB_TOKEN verified)."
+              exit 0
+            fi
+            exit 1
+          fi
+          echo "Release $RELEASE_TAG accessible."
+          if [ "$MODE" = "dry_run" ]; then
+            echo "Dry run succeeded!"
+            exit 0
+          fi
+
+      - name: Reassemble, verify SHA-256, and upload release assets
+        if: ${{ inputs.mode == 'publish' }}
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+          git clone --depth=1 --single-branch --branch tmp-release-staging \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" staging
+          rm -rf staging/.git
+
+          mkdir -p assets
+          cp staging/SHA256SUMS.txt assets/SHA256SUMS.txt
+          cat staging/odin/c_* > assets/BenlyROM_SM-G988B_OdinPack.tar
+          rm -rf staging/odin
+
+          for idx in 001 002 003 004; do
+            echo "Reassembling part .${idx} ..."
+            cat staging/p_${idx}/c_* > "assets/UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip.${idx}"
+            rm -rf "staging/p_${idx}"
+          done
+          rm -rf staging
+          ls -lh assets/
+
+          echo "Verifying per-asset SHA-256 checksums..."
+          (
+            cd assets
+            grep -v 'UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip$' SHA256SUMS.txt | sha256sum -c -
+          )
+
+          echo "Verifying full combined ROM SHA-256..."
+          FULL_SHA=$(cat assets/UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip.00* | sha256sum | awk '{print $1}')
+          echo "Combined SHA-256: $FULL_SHA"
+          test "$FULL_SHA" = "b2866222f02602f21eaf8f8cf43364c0aa438109d1e81dce66525b8267493448"
+
+          echo "Uploading all assets to GitHub Release $RELEASE_TAG..."
+          for f in \
+            assets/SHA256SUMS.txt \
+            assets/BenlyROM_SM-G988B_OdinPack.tar \
+            assets/UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip.001 \
+            assets/UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip.002 \
+            assets/UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip.003 \
+            assets/UN1CA_5.0.0-bd15c98_20261225_z3s-sign.zip.004; do
+            echo "Uploading $(basename "$f")..."
+            for attempt in 1 2 3; do
+              if gh release upload "$RELEASE_TAG" "$f" -R "$GITHUB_REPOSITORY" --clobber; then
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                echo "Failed to upload $f after 3 attempts" >&2
+                exit 1
+              fi
+              sleep 5
+            done
+            rm -f "$f"
+          done

@@ -1,11 +1,6 @@
 name: Build
 
 on:
-  push:
-    branches:
-      - 'seventeen'
-    paths-ignore:
-      - 'ota/manifest.json'
   workflow_dispatch:
     inputs:
       target:

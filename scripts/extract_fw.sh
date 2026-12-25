@@ -101,53 +101,16 @@ EXTRACT_OS_PARTITIONS()
 
         [ -f "$FW_DIR/${MODEL}_${CSC}/$f" ] || continue
 
-        if ! sudo -n -v &> /dev/null; then
-            LOG "\033[0;33m! Asking user for sudo password\033[0m"
-            if ! sudo -v 2> /dev/null; then
-                LOGE "Root permissions are required to unpack OS partitions"
-                exit 1
-            fi
-        fi
-
         LOG "- Unpacking $(basename "$f")..."
 
-        mkdir -p "$FW_DIR/${MODEL}_${CSC}/$PARTITION"
-        sudo umount "$FW_DIR/${MODEL}_${CSC}/$f" &> /dev/null
-        if [[ "$(GET_IMAGE_FILE_SYSTEM "$FW_DIR/${MODEL}_${CSC}/$f")" == "erofs" ]]; then
-            EVAL "sudo env \"PATH=$PATH\" fuse.erofs \"$FW_DIR/${MODEL}_${CSC}/$f\" \"$TMP_DIR\"" || exit 1
-        else
-            EVAL "sudo mount -o ro \"$FW_DIR/${MODEL}_${CSC}/$f\" \"$TMP_DIR\"" || exit 1
-        fi
-        EVAL "sudo cp -a -T \"$TMP_DIR\" \"$FW_DIR/${MODEL}_${CSC}/$PARTITION\"" || exit 1
-        sudo chown -hR "$(whoami):$(whoami)" "$FW_DIR/${MODEL}_${CSC}/$PARTITION"
-        [ -d "$FW_DIR/${MODEL}_${CSC}/$PARTITION/lost+found" ] && rm -rf "$FW_DIR/${MODEL}_${CSC}/$PARTITION/lost+found"
-
-        LOG "- Generating fs_config/file_context for $(basename "$f")..."
-
-        EVAL "sudo find \"$TMP_DIR\" | sudo xargs -I \"{}\" -P \"$(nproc)\" stat -c \"%n %u %g %a capabilities=0x0\" \"{}\" > \"$FW_DIR/${MODEL}_${CSC}/fs_config-$PARTITION\"" || exit 1
-        EVAL "sudo find \"$TMP_DIR\" | sudo xargs -I \"{}\" -P \"$(nproc)\" sh -c 'echo \"\$1 \$(getfattr -n security.selinux --only-values -h --absolute-names \"\$1\")\"' \"sh\" \"{}\" > \"$FW_DIR/${MODEL}_${CSC}/file_context-$PARTITION\"" || exit 1
-        sort -o "$FW_DIR/${MODEL}_${CSC}/fs_config-$PARTITION" "$FW_DIR/${MODEL}_${CSC}/fs_config-$PARTITION"
-        sort -o "$FW_DIR/${MODEL}_${CSC}/file_context-$PARTITION" "$FW_DIR/${MODEL}_${CSC}/file_context-$PARTITION"
-        # https://source.android.com/docs/core/architecture/partitions/system-as-root
-        if [[ "$PARTITION" == "system" ]] && [ -d "$FW_DIR/${MODEL}_${CSC}/system/system" ]; then
-            sed -i -e "s|$TMP_DIR |/ |g" -e "s|$TMP_DIR||g" "$FW_DIR/${MODEL}_${CSC}/file_context-$PARTITION"
-            sed -i -e "s|$TMP_DIR | |g" -e "s|$TMP_DIR/||g" "$FW_DIR/${MODEL}_${CSC}/fs_config-$PARTITION"
-        else
-            sed -i "s|$TMP_DIR|/$PARTITION|g" "$FW_DIR/${MODEL}_${CSC}/file_context-$PARTITION"
-            sed -i -e "s|$TMP_DIR | |g" -e "s|$TMP_DIR|$PARTITION|g" "$FW_DIR/${MODEL}_${CSC}/fs_config-$PARTITION"
-        fi
-        sed -i -e "s|\.|\\\.|g" -e "s|\+|\\\+|g" -e "s|\[|\\\[|g" \
-            -e "s|\]|\\\]|g" -e "s|\*|\\\*|g" "$FW_DIR/${MODEL}_${CSC}/file_context-$PARTITION"
-
-        # TODO a way to determine file capabilities has yet to be found, for now let's set it for the only known files
-        if [ -f "$FW_DIR/${MODEL}_${CSC}/fs_config-system" ]; then
-            grep -q "run-as" "$FW_DIR/${MODEL}_${CSC}/fs_config-system" && \
-                sed -i "$(sed -n "/run-as/=" "$FW_DIR/${MODEL}_${CSC}/fs_config-system") s/0x0/0xc0/g" "$FW_DIR/${MODEL}_${CSC}/fs_config-system"
-            grep -q "simpleperf_app_runner" "$FW_DIR/${MODEL}_${CSC}/fs_config-system" && \
-                sed -i "$(sed -n "/simpleperf_app_runner/=" "$FW_DIR/${MODEL}_${CSC}/fs_config-system") s/0x0/0xc0/g" "$FW_DIR/${MODEL}_${CSC}/fs_config-system"
+        local FS_TYPE
+        FS_TYPE="$(GET_IMAGE_FILE_SYSTEM "$FW_DIR/${MODEL}_${CSC}/$f")"
+        if [[ "$FS_TYPE" != "erofs" ]] && [[ "$FS_TYPE" != "ext4" ]]; then
+            LOGE "Unsupported image filesystem for $(basename "$f"): ${FS_TYPE:-unknown}"
+            exit 1
         fi
 
-        EVAL "sudo umount \"$TMP_DIR\"" || exit 1
+        EVAL "python3 \"$SRC_DIR/scripts/userspace_unpack.py\" \"$FS_TYPE\" \"$FW_DIR/${MODEL}_${CSC}/$f\" \"$FW_DIR/${MODEL}_${CSC}/$PARTITION\" \"$FW_DIR/${MODEL}_${CSC}/fs_config-$PARTITION\" \"$FW_DIR/${MODEL}_${CSC}/file_context-$PARTITION\" \"$PARTITION\"" || exit 1
         rm -f "$FW_DIR/${MODEL}_${CSC}/$f"
     done
 

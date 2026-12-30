@@ -26,10 +26,10 @@ $ROM_IS_OFFICIAL && ROM_STATUS="OFFICIAL"
 ZIP_FILE_SUFFIX="-sign.zip"
 $DEBUG && ! $ROM_IS_OFFICIAL && ZIP_FILE_SUFFIX=".zip"
 
-ZIP_FILE_NAME="UN1CA_${ROM_STATUS}_${ROM_VERSION}_$(date +%Y%m%d)_${TARGET_CODENAME}${ZIP_FILE_SUFFIX}"
+ZIP_FILE_NAME="BURNinig_ROM_${ROM_STATUS}_${ROM_VERSION}_$(date +%Y%m%d)_${TARGET_CODENAME}${ZIP_FILE_SUFFIX}"
 while [ -f "$OUT_DIR/$ZIP_FILE_NAME" ]; do
     INCREMENTAL=$((INCREMENTAL + 1))
-    ZIP_FILE_NAME="UN1CA_${ROM_VERSION}_$(date +%Y%m%d)-${INCREMENTAL}_${TARGET_CODENAME}${ZIP_FILE_SUFFIX}"
+    ZIP_FILE_NAME="BURNinig_ROM_${ROM_VERSION}_$(date +%Y%m%d)-${INCREMENTAL}_${TARGET_CODENAME}${ZIP_FILE_SUFFIX}"
 done
 
 PRIVATE_KEY_PATH="$SRC_DIR/security/"
@@ -503,16 +503,16 @@ PRINT_HEADER()
     echo    'ui_print(" ");'
     echo    'ui_print("****************************************************");'
     echo -n 'ui_print("'
-    echo -n "Welcome to UN1CA $ROM_CODENAME $ROM_VERSION for $TARGET_NAME!"
+    echo -n "Welcome to BURNinig ROM $ROM_CODENAME $ROM_VERSION for $TARGET_NAME!"
     echo    '");'
     if [ "$(GET_PROP "system" "ro.unica.commit")" ]; then
         echo -n 'ui_print("'
         echo -n "Commit: $(GET_PROP "system" "ro.unica.commit")"
         echo    '");'
     fi
-    echo    'ui_print("UN1CA developed by the UN1CA maintainers");'
-    echo    'ui_print("UN1CA build system coded by salvo_giangri @XDAforums");'
-    echo    'ui_print("Special thanks to all UN1CA maintainers, contributors and testers");'
+    echo    'ui_print("BURNinig ROM for Galaxy Note20 Ultra (c2s)");'
+    echo    'ui_print("Based on One UI 9.0 / BURNinig ROM");'
+    echo    'ui_print("Kernel: BURN-Kernel_v1.0.0");'
     echo    'ui_print("****************************************************");'
     echo -n 'ui_print("'
     echo -n "One UI version: $ONEUI_VERSION"

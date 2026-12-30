@@ -116,8 +116,14 @@ if [ "$SOURCE_PLATFORM_SDK_VERSION" -ge "36" ]; then
         "$DISCLAIMER_BASE_SMALI" | sed -n '1p')"
     [ "$DISCLAIMER_ICON_METHOD" ] || ABORT "Disclaimer icon setter implementation not found"
 
+    DISCLAIMER_ICON_VIEW_IDS="$(for _vid_name in sud_layout_icon sud_layout_animation_icon; do
+        sed -n "s/.*type=\"id\" name=\"${_vid_name}\" id=\"\(0x[0-9a-fA-F]*\)\".*/\1/p" "$SETUPWIZARD_PUBLIC" | head -n 1
+    done | tr '\n' ' ')"
+    unset _vid_name
+
     awk -v icon_id="$DISCLAIMER_ICON_ID" -v string_id="$DISCLAIMER_STRING_ID" \
-        -v base_class="$DISCLAIMER_BASE_CLASS" -v icon_method="$DISCLAIMER_ICON_METHOD" '
+        -v base_class="$DISCLAIMER_BASE_CLASS" -v icon_method="$DISCLAIMER_ICON_METHOD" \
+        -v icon_view_ids="$DISCLAIMER_ICON_VIEW_IDS" '
         /^\.method .* onCreate\(Landroid\/os\/Bundle;\)V$/ { in_on_create = 1 }
         in_on_create && !icon_added && /->setContentView\(I\)V$/ {
             print
@@ -129,6 +135,36 @@ if [ "$SOURCE_PLATFORM_SDK_VERSION" -ge "36" ]; then
             print "    move-result-object p1"
             print ""
             print "    invoke-virtual {p0, p1}, " base_class "->" icon_method "(Landroid/graphics/drawable/Drawable;)V"
+            n_ids = split(icon_view_ids, ids, " ")
+            for (i = 1; i <= n_ids; i++) {
+                if (ids[i] == "") continue
+                print ""
+                print "    const p1, " ids[i]
+                print ""
+                print "    invoke-virtual {p0, p1}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;"
+                print ""
+                print "    move-result-object v0"
+                print ""
+                print "    if-eqz v0, :cond_burn_icon_" i
+                print ""
+                print "    check-cast v0, Landroid/widget/ImageView;"
+                print ""
+                print "    invoke-virtual {v0}, Landroid/widget/ImageView;->clearColorFilter()V"
+                print ""
+                print "    const/4 v1, 0x0"
+                print ""
+                print "    invoke-virtual {v0, v1}, Landroid/widget/ImageView;->setImageTintList(Landroid/content/res/ColorStateList;)V"
+                print ""
+                print "    const/4 v1, 0x1"
+                print ""
+                print "    invoke-virtual {v0, v1}, Landroid/widget/ImageView;->setAdjustViewBounds(Z)V"
+                print ""
+                print "    const/16 v1, 0xb4"
+                print ""
+                print "    invoke-virtual {v0, v1}, Landroid/widget/ImageView;->setMaxHeight(I)V"
+                print ""
+                print "    :cond_burn_icon_" i
+            }
             icon_added = 1
             next
         }
@@ -164,4 +200,5 @@ fi
 
 unset PATCH_INST CONTENT SETUPWIZARD_PUBLIC LAST_DRAWABLE_ID LAST_STRING_ID \
     DISCLAIMER_ICON_ID DISCLAIMER_STRING_ID DISCLAIMER_STEP_FILE DISCLAIMER_STEP_METHOD \
-    DISCLAIMER_ACTIVITY DISCLAIMER_BASE_CLASS DISCLAIMER_BASE_SMALI DISCLAIMER_ICON_METHOD
+    DISCLAIMER_ACTIVITY DISCLAIMER_BASE_CLASS DISCLAIMER_BASE_SMALI DISCLAIMER_ICON_METHOD \
+    DISCLAIMER_ICON_VIEW_IDS

@@ -161,6 +161,14 @@ if [[ "${TARGET_BUILD_PHYSICAL_PARTITIONS:-false}" == "true" ]]; then
     LOG_STEP_OUT
 fi
 
+if [ -d "$WORK_DIR/csc" ]; then
+    while IFS= read -r f; do
+        f="$(basename "$f")"
+        LOG "- Copying CSC image $f"
+        EVAL "cp -a \"$WORK_DIR/csc/$f\" \"$TMP_DIR/$f\"" || exit 1
+    done < <(find "$WORK_DIR/csc" -maxdepth 1 -type f -name "*.img" | sort)
+fi
+
 LOG "- Generating build_info.txt"
 GENERATE_BUILD_INFO
 

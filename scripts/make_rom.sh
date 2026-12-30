@@ -479,6 +479,8 @@ if $BUILD_ZIP; then
         fi
     fi
 
+    export WALLPAPER_CACHE_DIR="${WALLPAPER_CACHE_DIR:-$OUT_DIR/target/$TARGET_CODENAME/wallpaper_cache}"
+
     # Every zip is built from target-files, which then become the baseline
     # of the next incremental (and -k) update.  Full builds used to skip this,
     # so after installing one the baseline no longer matched the device.
@@ -493,11 +495,18 @@ if $BUILD_ZIP; then
     fi
     LOG_STEP_OUT
 
+    # build_full_ota_zip.sh consumes a target-files directory in place (deleting
+    # *.img and removing the directory on exit). Keep a hardlinked snapshot so
+    # base-target-files always survives for future incremental TWRP updates.
+    INCREMENTAL_SNAPSHOT="$INCREMENTAL_TARGET.base"
+    rm -rf "$INCREMENTAL_SNAPSHOT"
+    cp -al "$INCREMENTAL_TARGET" "$INCREMENTAL_SNAPSHOT" || exit 1
+
     if [ "${#INCREMENTAL_SOURCES[@]}" != 0 ]; then
         for INCREMENTAL_SOURCE in "${INCREMENTAL_SOURCES[@]}"; do
             LOG_STEP_IN true "Creating incremental ROM zip from ${INCREMENTAL_SOURCE//$SRC_DIR\//}"
             "$SRC_DIR/scripts/build_flashable_zip.sh" \
-                --incremental "$INCREMENTAL_SOURCE" "$INCREMENTAL_TARGET" || exit 1
+                --incremental "$INCREMENTAL_SOURCE" "$INCREMENTAL_TARGET" || { rm -rf "$INCREMENTAL_SNAPSHOT"; exit 1; }
             LOG_STEP_OUT
         done
         # The full zip of the same build goes into the same release, for
@@ -506,19 +515,19 @@ if $BUILD_ZIP; then
         if $BUILD_FULL_WITH_INCREMENTAL; then
             LOG_STEP_IN true "Creating zip"
             FOTA_STATUS_IN_FULL_ZIP=true \
-                "$SRC_DIR/scripts/build_flashable_zip.sh" "$INCREMENTAL_TARGET" || exit 1
+                "$SRC_DIR/scripts/build_flashable_zip.sh" "$INCREMENTAL_TARGET" || { rm -rf "$INCREMENTAL_SNAPSHOT"; exit 1; }
             LOG_STEP_OUT
         fi
     else
         $BUILD_INCREMENTAL && \
             LOGW "No incremental base exists; creating a full ZIP and establishing the baseline"
         LOG_STEP_IN true "Creating zip"
-        "$SRC_DIR/scripts/build_flashable_zip.sh" "$INCREMENTAL_TARGET" || exit 1
+        "$SRC_DIR/scripts/build_flashable_zip.sh" "$INCREMENTAL_TARGET" || { rm -rf "$INCREMENTAL_SNAPSHOT"; exit 1; }
         LOG_STEP_OUT
     fi
 
-    # Promote the target only after the ZIP was generated successfully. A
-    # failed build must never destroy the last known installable baseline.
+    # Promote the preserved snapshot only after the ZIP was generated successfully.
+    # A failed build must never destroy the last known installable baseline.
     # The previous baseline is kept: if the ZIP just built is never
     # installed, the next one can be rebuilt against it with
     # build_flashable_zip.sh -i.
@@ -529,7 +538,8 @@ if $BUILD_ZIP; then
     elif [ -f "$INCREMENTAL_LEGACY_BASE" ]; then
         mv -f "$INCREMENTAL_LEGACY_BASE" "$INCREMENTAL_LEGACY_PREV"
     fi
-    mv -f "$INCREMENTAL_TARGET" "$INCREMENTAL_BASE"
+    rm -rf "$INCREMENTAL_TARGET"
+    mv -f "$INCREMENTAL_SNAPSHOT" "$INCREMENTAL_BASE"
     LOG "- Updated incremental baseline: ${INCREMENTAL_BASE//$SRC_DIR\//}"
 fi
 

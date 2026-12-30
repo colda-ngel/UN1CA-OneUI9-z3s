@@ -241,6 +241,9 @@
 
     invoke-virtual {p0}, Landroidx/fragment/app/Fragment;->getActivity()Landroidx/fragment/app/FragmentActivity;
 
+    # Hidden for BURNinig ROM: do not show the io.mesalabs.choidujour relative link card.
+    goto :cond_1
+
     invoke-static {}, Lcom/samsung/android/settings/Rune;->supportRelativeLink()Z
 
     move-result v0

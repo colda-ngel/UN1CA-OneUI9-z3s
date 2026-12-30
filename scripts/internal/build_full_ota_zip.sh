@@ -268,9 +268,10 @@ for p in $PARTITIONS_LIST; do
     rm -f "$TMP_DIR/$p.img" "$TMP_DIR/$p.map"
 
     if ! $DEBUG; then
-        LOG "- Compressing $p.new.dat"
+        BROTLI_QUALITY="${UNICA_BROTLI_QUALITY:-5}"
+        LOG "- Compressing $p.new.dat (brotli q=$BROTLI_QUALITY)"
         # https://android.googlesource.com/platform/build/+/refs/tags/android-15.0.0_r1/tools/releasetools/common.py#3585
-        EVAL "brotli --quality=6 --output=\"$TMP_DIR/$p.new.dat.br\" \"$TMP_DIR/$p.new.dat\"" || exit 1
+        EVAL "brotli --quality=$BROTLI_QUALITY --output=\"$TMP_DIR/$p.new.dat.br\" \"$TMP_DIR/$p.new.dat\"" || exit 1
         rm -f "$TMP_DIR/$p.new.dat"
     fi
 done

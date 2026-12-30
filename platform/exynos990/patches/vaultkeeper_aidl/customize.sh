@@ -51,8 +51,8 @@ for VK_FILE in \
     fi
 done
 VK_MISSING_SYMBOLS="$(LC_ALL=C comm -23 \
-    <(nm -D --undefined-only "$VK_DONOR/vendor/$VK_AIDL_SERVICE" | awk '{print $2}' | grep VaultKeeperManager | LC_ALL=C sort -u) \
-    <(nm -D --defined-only "$WORK_DIR/vendor/lib64/libvkmanager_vendor.so" | awk '{print $3}' | LC_ALL=C sort -u))"
+    <(nm -D --undefined-only "$VK_DONOR/vendor/$VK_AIDL_SERVICE" | awk '{print $NF}' | grep VaultKeeperManager | LC_ALL=C sort -u) \
+    <(nm -D --defined-only "$WORK_DIR/vendor/lib64/libvkmanager_vendor.so" | awk '{print $NF}' | LC_ALL=C sort -u))"
 if [ "$VK_MISSING_SYMBOLS" ]; then
     ABORT "The target libvkmanager_vendor.so lacks symbols the AIDL service needs: $VK_MISSING_SYMBOLS"
     return 1
@@ -81,6 +81,107 @@ if nm -D --undefined-only "$WORK_DIR/vendor/$VK_AIDL_NDK" | grep -q " _ZNSt3__12
         patchelf --add-needed "libcomposer3_cxxshim.so" "$WORK_DIR/vendor/$VK_AIDL_NDK" || return 1
     fi
 fi
+
+# Lower ARMv8.3 retaa/retab -> ret and ARMv8.4 ldapur/stlur -> ldur/stur for
+# Exynos 990 (ARMv8.2-A) after patchelf (which may shift ELF offsets).
+VK_OBJDUMP="$(command -v llvm-objdump || command -v aarch64-linux-gnu-objdump || true)"
+if [ -n "$VK_OBJDUMP" ]; then
+    VK_COMPAT_RESULT="$(python3 - "$VK_OBJDUMP" "$WORK_DIR/vendor/$VK_AIDL_SERVICE" "$WORK_DIR/vendor/$VK_AIDL_NDK" << 'PYEOF'
+import re, struct, subprocess, sys
+
+objdump = sys.argv[1]
+libs = sys.argv[2:]
+bad_insns = re.compile(r'\b(ldapur[bhsw]\w*|stlur[bhsw]\w*|ldraa|ldrab|pacga|autia\w*|autib\w*|pacia\w*|pacib\w*|braa\w*|brab\w*|blraa\w*|blrab\w*)\b')
+patch_insns = re.compile(r'^\s*([0-9a-f]+):\s+([0-9a-f]{8})\s+(retaa|retab|ldapur|stlur)\b', re.I)
+verify_bad = re.compile(r'\b(retaa|retab|ldapur\w*|stlur\w*)\b', re.I)
+
+for lib in libs:
+    dis = subprocess.check_output([objdump, "-d", lib], text=True, stderr=subprocess.DEVNULL)
+    out_segs = subprocess.check_output(["readelf", "-l", "-W", lib], text=True, stderr=subprocess.DEVNULL)
+    segs = []
+    for sline in out_segs.splitlines():
+        sp = sline.split()
+        if len(sp) >= 6 and sp[0] == "LOAD":
+            segs.append((int(sp[1], 16), int(sp[2], 16), int(sp[4], 16)))
+
+    def vaddr_to_off(va):
+        for foff, virt, fsz in segs:
+            if virt <= va < virt + fsz:
+                return foff + (va - virt)
+        return None
+
+    patches = []
+    for line in dis.splitlines():
+        m = patch_insns.match(line)
+        if m:
+            vaddr = int(m.group(1), 16)
+            mnem = m.group(3).lower()
+            off = vaddr_to_off(vaddr)
+            if off is None:
+                print(f"FAIL:cannot map vaddr 0x{vaddr:x} in {lib}")
+                sys.exit(0)
+            patches.append((off, mnem, line.strip()))
+            continue
+        low = line.lower()
+        if "\t" in low:
+            if re.search(r'\b(paciasp|autiasp|pacibsp|autibsp|bti)\b', low):
+                continue
+            mb = bad_insns.search(low)
+            if mb:
+                print(f"FAIL:unsupported ARMv8.3+ instruction '{mb.group(1)}' in {lib}: {line.strip()}")
+                sys.exit(0)
+    if patches:
+        data = bytearray(open(lib, "rb").read())
+        n_ret = 0
+        n_mem = 0
+        for off, mnem, raw_line in patches:
+            if mnem in ("retaa", "retab"):
+                struct.pack_into("<I", data, off, 0xD65F03C0)
+                n_ret += 1
+            elif mnem == "ldapur":
+                insn = struct.unpack_from("<I", data, off)[0]
+                if (insn & 0xFFE00C00) == 0xD9400000:
+                    struct.pack_into("<I", data, off, (insn & 0x001FF3FF) | 0xF8400000)
+                elif (insn & 0xFFE00C00) == 0x99400000:
+                    struct.pack_into("<I", data, off, (insn & 0x001FF3FF) | 0xB8400000)
+                else:
+                    print(f"FAIL:unsupported ldapur encoding 0x{insn:08x} in {lib}: {raw_line}")
+                    sys.exit(0)
+                n_mem += 1
+            elif mnem == "stlur":
+                insn = struct.unpack_from("<I", data, off)[0]
+                if (insn & 0xFFE00C00) == 0xD9000000:
+                    struct.pack_into("<I", data, off, (insn & 0x001FF3FF) | 0xF8000000)
+                elif (insn & 0xFFE00C00) == 0x99000000:
+                    struct.pack_into("<I", data, off, (insn & 0x001FF3FF) | 0xB8000000)
+                else:
+                    print(f"FAIL:unsupported stlur encoding 0x{insn:08x} in {lib}: {raw_line}")
+                    sys.exit(0)
+                n_mem += 1
+        open(lib, "wb").write(data)
+        check_dis = subprocess.check_output([objdump, "-d", lib], text=True, stderr=subprocess.DEVNULL)
+        for cline in check_dis.splitlines():
+            if "\t" in cline and verify_bad.search(cline):
+                print(f"FAIL:unpatched instruction remains in {lib}: {cline.strip()}")
+                sys.exit(0)
+        print(f"PATCHED:{lib}:ret={n_ret},ldapur_stlur={n_mem}")
+print("OK")
+PYEOF
+)"
+    while IFS= read -r VK_LINE; do
+        case "$VK_LINE" in
+            PATCHED:*)
+                LOG "- Lowered ARMv8.3/8.4 -> ARMv8.2-A in ${VK_LINE#PATCHED:}"
+                ;;
+            FAIL:*)
+                ABORT "VaultKeeper AIDL ARMv8.2 lowering failed: ${VK_LINE#FAIL:}"
+                return 1
+                ;;
+        esac
+    done <<< "$VK_COMPAT_RESULT"
+fi
+unset VK_OBJDUMP VK_COMPAT_RESULT VK_LINE
+
 ADD_TO_WORK_DIR "$MODPATH" "vendor" "$VK_AIDL_RC" \
     0 0 644 "u:object_r:vendor_configs_file:s0" || return 1
 ADD_TO_WORK_DIR "$MODPATH" "vendor" "$VK_AIDL_VINTF" \

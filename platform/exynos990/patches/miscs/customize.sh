@@ -547,3 +547,60 @@ else
     ADD_TO_WORK_DIR "b0sxxx" "system" "system/apex/com.android.bt.apex" 0 0 644 "u:object_r:system_file:s0"
 fi
 LOG_STEP_OUT
+
+if [[ "$SOURCE_PLATFORM_SDK_VERSION" -ge 36 ]]; then
+    LOG_STEP_IN "- Lowering ARMv8.3 retaa/retab to ARMv8.2-A ret in system libraries"
+    SYS_OBJDUMP="$(command -v llvm-objdump || command -v aarch64-linux-gnu-objdump || true)"
+    if [ -n "$SYS_OBJDUMP" ]; then
+        python3 - "$SYS_OBJDUMP" \
+            "$WORK_DIR/system/system/lib64/libandroid_servers.so" \
+            "$WORK_DIR/system/system/lib64/libppvdis_core.so" << 'PYEOF' || return 1
+import os, re, struct, subprocess, sys
+
+objdump = sys.argv[1]
+libs = [p for p in sys.argv[2:] if os.path.isfile(p)]
+patch_re = re.compile(r'^\s*([0-9a-f]+):\s+([0-9a-f]{8})\s+(retaa|retab)\b', re.I)
+
+for lib in libs:
+    segs = []
+    ph = subprocess.check_output(["readelf", "-l", "-W", lib], text=True, stderr=subprocess.DEVNULL)
+    for line in ph.splitlines():
+        parts = line.split()
+        if len(parts) >= 6 and parts[0] == "LOAD":
+            segs.append((int(parts[1], 16), int(parts[2], 16), int(parts[4], 16)))
+
+    def vaddr_to_off(va):
+        for foff, virt, fsz in segs:
+            if virt <= va < virt + fsz:
+                return foff + (va - virt)
+        return None
+
+    dis = subprocess.check_output([objdump, "-d", lib], text=True, stderr=subprocess.DEVNULL)
+    offsets = []
+    for line in dis.splitlines():
+        m = patch_re.match(line)
+        if m:
+            vaddr = int(m.group(1), 16)
+            word = int(m.group(2), 16)
+            if word in (0xD65F0BFF, 0xD65F0FFF):
+                off = vaddr_to_off(vaddr)
+                if off is None:
+                    raise RuntimeError(f"Cannot map vaddr 0x{vaddr:x} in {lib}")
+                offsets.append(off)
+    if offsets:
+        data = bytearray(open(lib, "rb").read())
+        for off in offsets:
+            struct.pack_into("<I", data, off, 0xD65F03C0)
+        open(lib, "wb").write(data)
+        verify = subprocess.check_output([objdump, "-d", lib], text=True, stderr=subprocess.DEVNULL)
+        rem = [l.strip() for l in verify.splitlines() if patch_re.match(l)]
+        if rem:
+            raise RuntimeError(f"Remaining retaa/retab in {lib}: {rem[:3]}")
+        print(f"Lowered {len(offsets)} retaa/retab -> ret in {os.path.basename(lib)}")
+    else:
+        print(f"Clean (0 retaa/retab): {os.path.basename(lib)}")
+PYEOF
+    fi
+    unset SYS_OBJDUMP
+    LOG_STEP_OUT
+fi

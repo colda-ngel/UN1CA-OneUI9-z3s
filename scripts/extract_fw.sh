@@ -14,6 +14,7 @@ LATEST_FIRMWARE=""
 DOWNLOADED_FIRMWARE=""
 BL_TAR=""
 AP_TAR=""
+CSC_TAR=""
 
 TMP_DIR="$(mktemp -d)"
 
@@ -35,6 +36,46 @@ EXTRACT_AVB_BINARIES()
 
         LOG_STEP_OUT
     fi
+}
+
+EXTRACT_CSC_PARTITIONS()
+{
+    local FILES="optics.img prism.img"
+
+    [ -n "$CSC_TAR" ] || return 0
+
+    LOG_STEP_IN "- Extracting CSC partitions"
+
+    mkdir -p "$FW_DIR/${MODEL}_${CSC}/csc_raw"
+    rm -f "$FW_DIR/${MODEL}_${CSC}/csc_partitions_metadata.txt"
+
+    for f in $FILES; do
+        local PARTITION="${f%.img}"
+
+        EXTRACT_FILE_FROM_TAR "$CSC_TAR" "$f" || exit 1
+        [ -f "$FW_DIR/${MODEL}_${CSC}/$f" ] || continue
+        mv -f "$FW_DIR/${MODEL}_${CSC}/$f" "$FW_DIR/${MODEL}_${CSC}/csc_raw/$f"
+        UNSPARSE_IMAGE "$FW_DIR/${MODEL}_${CSC}/csc_raw/$f" || exit 1
+
+        local PARTITION_SIZE
+        PARTITION_SIZE="$(wc -c "$FW_DIR/${MODEL}_${CSC}/csc_raw/$f" | cut -d " " -f 1)"
+        echo "${PARTITION}_size=$PARTITION_SIZE" >> "$FW_DIR/${MODEL}_${CSC}/csc_partitions_metadata.txt"
+
+        local FS_TYPE
+        FS_TYPE="$(GET_IMAGE_FILE_SYSTEM "$FW_DIR/${MODEL}_${CSC}/csc_raw/$f")"
+        if [[ "$FS_TYPE" != "erofs" ]] && [[ "$FS_TYPE" != "ext4" ]]; then
+            LOGW "Unsupported CSC image filesystem for $(basename "$f"): ${FS_TYPE:-unknown}"
+            rm -f "$FW_DIR/${MODEL}_${CSC}/csc_raw/$f"
+            continue
+        fi
+
+        rm -rf "$FW_DIR/${MODEL}_${CSC}/csc_raw/$PARTITION"
+        LOG "- Unpacking csc_raw/$(basename "$f") ($FS_TYPE, ${PARTITION_SIZE} B)..."
+        EVAL "python3 \"$SRC_DIR/scripts/userspace_unpack.py\" \"$FS_TYPE\" \"$FW_DIR/${MODEL}_${CSC}/csc_raw/$f\" \"$FW_DIR/${MODEL}_${CSC}/csc_raw/$PARTITION\" \"$FW_DIR/${MODEL}_${CSC}/csc_raw/fs_config-$PARTITION\" \"$FW_DIR/${MODEL}_${CSC}/csc_raw/file_context-$PARTITION\" \"$PARTITION\"" || exit 1
+        rm -f "$FW_DIR/${MODEL}_${CSC}/csc_raw/$f"
+    done
+
+    LOG_STEP_OUT
 }
 
 EXTRACT_KERNEL_BINARIES()
@@ -357,6 +398,13 @@ for i in "${FIRMWARES[@]}"; do
 
     BL_TAR="$(find -L "$ODIN_DIR/${MODEL}_${CSC}" -name "BL_$(cut -d "/" -f 1 -s <<< "$DOWNLOADED_FIRMWARE")*.md5" | sort -r | head -n 1)"
     AP_TAR="$(find -L "$ODIN_DIR/${MODEL}_${CSC}" -name "AP_$(cut -d "/" -f 1 -s <<< "$DOWNLOADED_FIRMWARE")*.md5" | sort -r | head -n 1)"
+    CSC_TAR="$(find -L "$ODIN_DIR/${MODEL}_${CSC}" -name "CSC_*$(cut -d "/" -f 2 -s <<< "$DOWNLOADED_FIRMWARE")*.md5" | sort -r | head -n 1)"
+    if [ ! "$CSC_TAR" ]; then
+        CSC_TAR="$(find -L "$ODIN_DIR/${MODEL}_${CSC}" -name "CSC_*.md5" | sort -r | head -n 1)"
+    fi
+    if [ ! "$CSC_TAR" ]; then
+        CSC_TAR="$(find -L "$ODIN_DIR/${MODEL}_${CSC}" -name "HOME_CSC_*.md5" | sort -r | head -n 1)"
+    fi
 
     if [ ! "$BL_TAR" ]; then
         LOG "\033[0;31m! No BL tar found\033[0m"
@@ -369,10 +417,11 @@ for i in "${FIRMWARES[@]}"; do
     EXTRACT_KERNEL_BINARIES
     EXTRACT_OS_PARTITIONS
     EXTRACT_AVB_BINARIES
+    EXTRACT_CSC_PARTITIONS
 
     echo -n "$DOWNLOADED_FIRMWARE" > "$FW_DIR/${MODEL}_${CSC}/.extracted"
 
-    if [ -n "$GITHUB_ACTIONS" ]; then
+    if [ -n "$GITHUB_ACTIONS" ] || [[ "${CLEAN_ODIN_AFTER_EXTRACT:-false}" == "true" ]]; then
         rm -rf "$ODIN_DIR/${MODEL}_${CSC}"
     fi
 

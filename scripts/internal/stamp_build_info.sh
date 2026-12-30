@@ -29,7 +29,7 @@ if [ ! -d "$WORK_DIR/system/system" ]; then
     exit 1
 fi
 
-COMMIT="$(git -C "$SRC_DIR" rev-parse --short=8 HEAD 2> /dev/null)"
+COMMIT="$(git -C "$SRC_DIR" rev-parse --short=7 HEAD 2> /dev/null)"
 if [ ! "$COMMIT" ]; then
     LOGW "Source tree is not a git checkout; ro.unica.commit is not set"
     exit 0
@@ -42,14 +42,16 @@ ROM_COMMIT="$COMMIT"
 
 SET_PROP "system" "ro.unica.commit" "$ROM_COMMIT"
 ADD_PROPERTY_CONTEXT "ro.unica.commit"
+SET_PROP "system" "ro.unica.version" "$ROM_VERSION"
+ADD_PROPERTY_CONTEXT "ro.unica.version"
 
 # A reused work dir keeps the timestamp of the build that created it, so the
 # next incremental OTA was refused ("Target build is not newer than the
 # source build") and a full ZIP had to be built instead.
 SET_PROP "system" "ro.unica.timestamp" "$(date +%s)"
 
-# unica/<device>:<MAJOR.MINOR.PATCH>/<commit><.dirty>/<timestamp>:<user|userdebug>/<release|test>-keys
-FINGERPRINT="unica/${TARGET_CODENAME}:"
+# burning/<device>:<MAJOR.MINOR.PATCH>/<commit><.dirty>/<timestamp>:<user|userdebug>/<release|test>-keys
+FINGERPRINT="burning/${TARGET_CODENAME}:"
 FINGERPRINT+="$(grep -o "^[0-9]\+\.[0-9]\+\.[0-9]\+" <<< "$ROM_VERSION")/"
 FINGERPRINT+="${COMMIT}"
 [ "$CHANGES" ] && FINGERPRINT+=".dirty"

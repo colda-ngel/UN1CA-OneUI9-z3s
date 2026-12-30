@@ -1,0 +1,5 @@
+id=p010_mali_fix
+name=Exynos 990 Mali P010 Video Fix
+author=BenlyROM, BURNinig ROM
+priority=80
+description=Fixes doubled/pink P010 HDR video during GPU composition on c2s Mali-G77 (ported from colda-ngel/BenlyROM).

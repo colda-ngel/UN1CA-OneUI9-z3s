@@ -252,13 +252,116 @@ elif xxd -p -c 0 "$BT_NATIVE" | grep -q "28f7773948050037"; then
     # August firmware variant used by current upstream donors.
     VK_FROM="28f7773948050037"
     VK_TO="28f777392a000014"
+elif xxd -p -c 0 "$BT_NATIVE" | grep -q "88d6523948050037"; then
+    # S26+/One UI 9 (7BZL3) donor variant verified against VaultKeeperManager::getInstance caller.
+    VK_FROM="88d6523948050037"
+    VK_TO="88d652392a000014"
 fi
 
 if [ -n "${VK_FROM:-}" ]; then
     HEX_PATCH "$BT_NATIVE" "$VK_FROM" "$VK_TO" > /dev/null
 else
-    LOGW "VaultKeeper native branch not found in ${BT_NATIVE#$TMP_DIR/unknown/}; skipping donor HEX patch"
+    BT_OBJDUMP="$(command -v llvm-objdump || command -v aarch64-linux-gnu-objdump || true)"
+    if [ -z "$BT_OBJDUMP" ]; then
+        ABORT "VaultKeeper native branch not found in ${BT_NATIVE#$TMP_DIR/unknown/} and no objdump available"
+    fi
+    LOG "- Searching ${BT_NATIVE#$TMP_DIR/unknown/} for VaultKeeper branch via $BT_OBJDUMP"
+    VK_AUTO_RESULT="$(python3 - "$BT_OBJDUMP" "$BT_NATIVE" << 'PYEOF'
+import re, struct, subprocess, sys
+
+objdump, path = sys.argv[1], sys.argv[2]
+data = open(path, "rb").read()
+
+# Search for LDRB w8, [xN, #imm] followed immediately by TBNZ w8, #0, +0xa8 (0x37000548)
+# Across Samsung One UI 7-9 builds the displacement of ldrb moves while the tbnz encoding stays 48050037.
+pat = re.compile(rb"..[\x40-\x7f]\x39\x48\x05\x00\x37", re.DOTALL)
+hits = []
+for m in pat.finditer(data):
+    off = m.start()
+    insn1, insn2 = struct.unpack_from("<II", data, off)
+    # ldrb w8, [xN, #imm]: bits 31..22 == 0b0011100101, rt==8
+    if (insn1 & 0xFFC0001F) == 0x39400008 and insn2 == 0x37000548:
+        hits.append((off, data[off:off+8].hex()))
+
+if len(hits) > 1:
+    # Filter multiple hits using the caller window [call_vaddr - 0x40, call_vaddr]
+    # of _ZN18VaultKeeperManager11getInstanceEv via its JUMP_SLOT GOT/PLT stub.
+    segs = []
+    ph = subprocess.check_output(["readelf", "-l", "-W", path], text=True, stderr=subprocess.DEVNULL)
+    for line in ph.splitlines():
+        parts = line.split()
+        if len(parts) >= 6 and parts[0] == "LOAD":
+            segs.append((int(parts[1], 16), int(parts[2], 16), int(parts[4], 16)))
+
+    def off_to_vaddr(off):
+        for foff, vaddr, fsz in segs:
+            if foff <= off < foff + fsz:
+                return vaddr + (off - foff)
+        return None
+
+    rel = subprocess.check_output(["readelf", "-rW", path], text=True, stderr=subprocess.DEVNULL)
+    got_addrs = set()
+    for line in rel.splitlines():
+        if "_ZN18VaultKeeperManager11getInstanceEv" in line and "JUMP_SLOT" in line:
+            got_addrs.add(line.split()[0].lstrip("0").lower() or "0")
+
+    plt_stubs = set()
+    if got_addrs:
+        plt_out = subprocess.check_output([objdump, "-d", "-j", ".plt", path], text=True, stderr=subprocess.DEVNULL)
+        cur_addr = None
+        cur_page = None
+        for line in plt_out.splitlines():
+            ma = re.match(r"\s*([0-9a-f]+):.*\badrp\s+x16,\s*([0-9a-f]+)", line)
+            if ma:
+                cur_addr, cur_page = ma.group(1), int(ma.group(2), 16)
+                continue
+            ml = re.match(r"\s*[0-9a-f]+:.*\bldr\s+x17,\s*\[x16,\s*#([0-9]+)\]", line)
+            if ml and cur_page is not None:
+                got = f"{cur_page + int(ml.group(1)):x}"
+                if got in got_addrs:
+                    plt_stubs.add(cur_addr)
+                cur_addr = cur_page = None
+
+    call_vaddrs = []
+    if plt_stubs:
+        bl_pat = re.compile(r"^\s*([0-9a-f]+):.*\bbl\s+(" + "|".join(re.escape(a) for a in plt_stubs) + r")\b")
+        text_out = subprocess.check_output([objdump, "-d", "-j", ".text", path], text=True, stderr=subprocess.DEVNULL)
+        for line in text_out.splitlines():
+            mb = bl_pat.match(line)
+            if mb:
+                call_vaddrs.append(int(mb.group(1), 16))
+
+    if call_vaddrs:
+        filtered = []
+        for off, hx in hits:
+            va = off_to_vaddr(off)
+            if va is not None and any(cv - 0x40 <= va <= cv for cv in call_vaddrs):
+                filtered.append((off, hx))
+        if filtered:
+            hits = filtered
+
+if len(hits) == 1:
+    off, hex_from = hits[0]
+    hex_to = hex_from[:8] + "2a000014"
+    print(f"MATCH:{hex_from}:{hex_to}:0x{off:x}")
+else:
+    print(f"NOMATCH:{len(hits)}")
+    for off, hx in hits[:10]:
+        print(f"CAND:0x{off:x}:{hx}")
+PYEOF
+)"
+    if [[ "$VK_AUTO_RESULT" == MATCH:* ]]; then
+        VK_FROM="$(cut -d ":" -f 2 <<< "$VK_AUTO_RESULT")"
+        VK_TO="$(cut -d ":" -f 3 <<< "$VK_AUTO_RESULT")"
+        VK_OFF="$(cut -d ":" -f 4 <<< "$VK_AUTO_RESULT")"
+        LOG "- Found unique VaultKeeper branch at $VK_OFF ($VK_FROM -> $VK_TO)"
+        HEX_PATCH "$BT_NATIVE" "$VK_FROM" "$VK_TO" > /dev/null
+    else
+        LOGE "VaultKeeper native discovery result: $VK_AUTO_RESULT"
+        ABORT "VaultKeeper native branch not found uniquely in ${BT_NATIVE#$TMP_DIR/unknown/}; refusing silent skip to prevent broken Bluetooth"
+    fi
 fi
+unset BT_OBJDUMP VK_AUTO_RESULT VK_OFF
 
 BUILD_APK_IN_APEX "$BT_APK"
 BUILD_APK_IN_APEX "$TMP_DIR/unknown/apex_payload/javalib/framework-bluetooth.jar"

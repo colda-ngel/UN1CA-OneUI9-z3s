@@ -18,9 +18,7 @@
 <!ATTLIST level
           id CDATA #REQUIRED
           temp CDATA #REQUIRED>
-<!ELEMENT components (default, complex?)>
-<!ELEMENT default (component+)>
-<!ELEMENT complex (component+)>
+<!ELEMENT components (component+)>
 <!ELEMENT component (limiter+)>
 <!ATTLIST component
           name CDATA #REQUIRED
@@ -59,11 +57,11 @@
 
     <overheatcontrol>
         <complex>
-            <LTB    formula="LRP*BAT" temp="470.465" />
-            <LCD    formula="LRP*BAT" temp="450.445" />
-            <GDM    formula="LRP*BAT" temp="440.435" />
-            <GDMLTB formula="LRP*BAT" temp="460.455" />
-            <SS     formula="LRP*BAT" temp="540.510" />
+            <SS     formula="AP*BAT*PA"  temp="565.480.620" />
+            <LTB    formula="AP*BAT"     temp="505.470"     />
+            <LCD    formula="AP*BAT"     temp="485.450"     />
+            <GDM    formula="AP*BAT"     temp="470.450"     />
+            <GDMLTB formula="AP*BAT"     temp="490.465"     />
         </complex>
     </overheatcontrol>
 
@@ -77,18 +75,30 @@
 
         <component name="AP" tempType="LRP" >
             <limiter name="CPUFreqMax" step="0" temp="350:380:450:470" value="-1:1690000:1690000:1274000" />
-            <limiter name="GPUFreqMax" step="0" temp="350:380:450:470" value="-1:377000:377000:260000"    />
-            <limiter name="AppInstallDelay" value="5000" />
-            <limiter name="BackgroundCpuset" temp="360" gap="20" value="-1:100:200:300" />
+            <!--
+              The Android 17 health service applies this limit directly to the
+              Exynos 990 Mali driver's gpu_max_clock.  The previous target
+              table capped the GPU at 377 MHz from 35 C onward, which made
+              normal UI interaction jank long before the GPU thermal trip
+              (65 C). Keep thermal derating, but reserve the severe cap for
+              genuinely elevated LRP temperatures.
+            -->
+            <limiter name="GPUFreqMax" step="0" temp="380:440:480:500" value="-1:572000:455000:455000:260000"  />
         </component>
 
         <component name="DISPLAY" tempType="LRP">
-            <limiter name="Brightness" temp="390" value="-1:224:168" />
+            <limiter name="Brightness" temp="390" value="-1:201:144" />
+            <!--
+              Do not force the panel to 60 Hz during normal warm-climate use.
+              The previous 46 C LRP threshold was reached around 45 C SKIN and
+              overrode the user's Adaptive (120 Hz) selection. Keep the
+              thermal safeguard, but engage it only at elevated LRP levels.
+            -->
+            <limiter name="LimitHrr" temp="500" value="-1:1" />
         </component>
 
-        <component name="CP" tempType="LRP">
-            <limiter name="CpLowMode" temp="340:360:410:430" value="-1:2:2:1" />
-            <limiter name="SADisable" temp="410:440" value="-1:1" />
+        <component name="CP" tempType="LRP*BAT">
+            <limiter name="CpLowMode" temp="410.395:430.410" value="-1:1" />
         </component>
 
         <component name="CHG+DISPLAY" tempType="SKIN">
@@ -103,48 +113,60 @@
             <limiter name="Charging" value="70" />
         </scenario>
 
+        <scenario name="LowTput" tempType="LRP" priority="1" />
+
+        <scenario name="HighBrightness"  tempType="LRP*BAT" priority="1" region="XSG" >
+            <limiter name="CpLowMode" temp="440.420:450.430:470.450" value="-1:1:1" delay="0:1800:0" />
+        </scenario>
+
+        <scenario name="HighBrightness"  tempType="LRP*BAT" priority="1" region="KSA" >
+            <limiter name="CpLowMode" temp="440.420:450.430:470.450" value="-1:1:1" delay="0:1800:0" />
+        </scenario>
+
         <scenario name="SIPStart" tempType="LRP" priority="1" >
-            <limiter name="CPUFreqMax" cond="for_temporary" temp="450"     value="-1:1690000"         />
-            <limiter name="GPUFreqMax" cond="for_temporary" temp="450"     value="-1:377000"          />
+            <limiter name="CPUFreqMax" cond="for_temporary" temp="450"     value="-1:1690000" />
+            <limiter name="GPUFreqMax" cond="for_temporary" temp="450"     value="-1:377000"  />
         </scenario>
 
         <scenario name="AppStart" tempType="LRP" priority="1" >
-            <limiter name="CPUFreqMax" cond="for_temporary" temp="450"     value="-1:1690000"         />
-            <limiter name="GPUFreqMax" cond="for_temporary" temp="450"     value="-1:377000"          />
+            <limiter name="CPUFreqMax" cond="for_temporary" temp="450"     value="-1:1690000" />
+            <limiter name="GPUFreqMax" cond="for_temporary" temp="450"     value="-1:377000"  />
         </scenario>
 
         <scenario name="Badge" tempType="LRP" priority="1" >
-            <limiter name="CPUFreqMax" cond="for_temporary" temp="450"     value="-1:1690000"         />
-            <limiter name="GPUFreqMax" cond="for_temporary" temp="450"     value="-1:377000"          />
+            <limiter name="CPUFreqMax" cond="for_temporary" temp="450"     value="-1:1690000" />
+            <limiter name="GPUFreqMax" cond="for_temporary" temp="450"     value="-1:377000"  />
+        </scenario>
+
+        <scenario name="CallStart" tempType="LRP" priority="1" >
+            <limiter name="CPUFreqMax" cond="for_temporary" temp="450"     value="-1:1690000" />
+            <limiter name="GPUFreqMax" cond="for_temporary" temp="450"     value="-1:377000"  />
         </scenario>
 
         <scenario name="WakeUp" tempType="LRP" priority="1" >
-            <limiter name="CPUFreqMax" cond="for_temporary" temp="450"     value="-1:1690000"         />
-            <limiter name="GPUFreqMax" cond="for_temporary" temp="450"     value="-1:377000"          />
+            <limiter name="CPUFreqMax" cond="for_temporary" temp="450"     value="-1:1690000" />
+            <limiter name="GPUFreqMax" cond="for_temporary" temp="450"     value="-1:377000"  />
         </scenario>
 
         <scenario name="AppStore" tempType="LRP" >
-            <limiter name="AppInstallDelay" temp="300" value="-1:3000:5000" />
+            <limiter name="Charging"        temp="310"                     value="-1:70"               />
         </scenario>
 
         <scenario name="VtCallControl" tempType="LRP" priority="1">
-            <limiter name="AppInstallDelay" temp="300" value="-1:3000:5000" />
-            <limiter name="Brightness"      temp="320:340:410:430" value="-1:224:224:168" />
+            <limiter name="CPUFreqMax" step="0" temp="300" value="-1:1274000" />
+            <limiter name="GPUFreqMax" step="0" temp="300" value="-1:260000"  />
+            <limiter name="Charging"   temp="320"          value="-1:20"      />
+            <limiter name="Brightness"      temp="320:340:410:430" value="-1:201:201:144" />
             <limiter name="CameraFps"       temp="360" value="-1:1" />
         </scenario>
 
-        <scenario name="SecVtCall" tempType="LRP" priority="1">
-            <limiter name="Brightness"      temp="320:340:410:430" value="-1:224:224:168" />
-        </scenario>
-
         <scenario name="LiveCam" tempType="LRP" priority="1">
-            <limiter name="AppInstallDelay" temp="300" value="-1:3000:5000" />
-            <limiter name="Brightness"      temp="320:340:410:430" value="-1:224:224:168" />
+            <limiter name="Brightness"      temp="320:340:410:430" value="-1:201:201:144" />
             <limiter name="CameraFps"       temp="360" value="-1" />
         </scenario>
 
         <scenario name="Navigation" tempType="LRP" >
-            <limiter name="Brightness" temp="410" value="171:168" />
+            <limiter name="Brightness" temp="410" value="168:144" />
         </scenario>
 
         <scenario name="MultiWindow" tempType="LRP" priority="1" >
@@ -152,20 +174,15 @@
         </scenario>
 
         <scenario name="Dex" tempType="LRP" priority="1" >
-            <limiter name="CPUFreqMax" step="0" temp="360" value="-1:1690000:1690000:962000" />
+            <limiter name="CPUFreqMax" step="0" temp="430:460:500" value="-1:2002000:1690000:1274000" />
         </scenario>
 
         <scenario name="DexStabilizerMode" tempType="LRP" priority="4">
-            <limiter name="CPUFreqMax" value="802470" />
-        </scenario>
-
-        <scenario name="Heavyuser" tempType="LRP" priority="1" >
-            <limiter name="CPUFreqMax" cond="for_temporary" temp="450:480:500" value="-1:1690000:1274000" />
-            <limiter name="GPUFreqMax" cond="for_temporary" temp="420:450:480:500" value="-1:572000:572000:260000" />
+            <limiter name="CPUFreqMax" value="1482000" />
         </scenario>
 
         <scenario name="CameraRecording!Camera_recording,Camera_recordingDual" tempType="LRP" priority="1" >
-            <limiter name="Brightness" temp="330:350:410:430" value="-1:255:224:168" />
+            <limiter name="Brightness" temp="330:350:410:430" value="-1:255:201:144" />
         </scenario>
 
         <scenario name="CameraNight!Camera_night" tempType="LRP">
@@ -179,41 +196,36 @@
             <limiter name="DncFreqMax" step="0" temp="380:400:430:450" value="-1:666000:666000:533000"  />
         </scenario>
 
-        <scenario name="ARemoji:com.samsung.android.aremoji" tempType="LRP" >
+        <scenario name="Heavyuser" tempType="LRP" priority="1" >
+            <limiter name="CPUFreqMax" cond="for_temporary" temp="450:480:500" value="-1:1690000:1274000" />
+            <limiter name="GPUFreqMax" cond="for_temporary" temp="420:450:500" value="-1:572000:260000" />
+        </scenario>
+
+        <scenario name="PowerSharing" tempType="LRP" priority="3" >
+            <limiter name="CPUFreqMax" temp="350:380" value="1844882:1690000" />
             <limiter name="GPUFreqMax" value="377000" />
+        </scenario>
+
+        <scenario name="SpayClockLimit" tempType="LRP" priority="2" >
+            <limiter name="CPUFreqMax" temp="350:380" value="2106000:1690000" />
         </scenario>
 
         <scenario name="LowTemp" tempType="BAT" priority="3">
             <limiter name="CPUFreqMax" temp="-150:-70" value="1690000:-1" />
             <limiter name="GPUFreqMax" temp="-150:-70" value="377000:-1"  />
-            <limiter name="Brightness" temp="-150:-70" value="168:-1"      />
+            <limiter name="Brightness" temp="-150:-70" value="144:-1"      />
         </scenario>
 
         <scenario name="RetailMode:com.samsung.android.retail.screensaver" tempType="LRP" >
             <limiter name="Charging" value="70" />
         </scenario>
 
-        <scenario name="SpayClockLimit" tempType="LRP" priority="2" >
-             <limiter name="CPUFreqMax" temp="350:380" value="2106000:1690000" />
-        </scenario>
-
-        <scenario name="PowerSharing" tempType="LRP" priority="3" >
-             <limiter name="CPUFreqMax" temp="350:380" value="1844882:1690000" />
-             <limiter name="GPUFreqMax" value="377000" />
-        </scenario> 
-
-        <scenario name="HighBrightness"  tempType="LRP*BAT" priority="1" region="XSG" >
-            <limiter name="CpLowMode" temp="440.420:450.430:470.450" value="-1:1:1" delay="0:1800:0" />
-            <limiter name="SADisable" temp="430.420:460.430:480.450" value="-1:1:1" delay="0:1800:0" />
-        </scenario>
-
-        <scenario name="HighBrightness"  tempType="LRP*BAT" priority="1" region="KSA" >
-            <limiter name="CpLowMode" temp="440.420:450.430:470.450" value="-1:1:1" delay="0:1800:0" />
-            <limiter name="SADisable" temp="430.420:460.430:480.450" value="-1:1:1" delay="0:1800:0" />
+        <scenario name="ARemoji:com.samsung.android.aremoji" tempType="LRP" >
+            <limiter name="GPUFreqMax" value="377000" />
         </scenario>
 
         <scenario_group name="GameThermalCpuControl" tempType="LRP" >
-            <scenario id="-7"  limiter="CPUFreqMax"                     value="703828"  />
+            <scenario id="-7"  limiter="CPUFreqMax"                     value="703828" />
             <scenario id="-6"  limiter="CPUFreqMax" step="0" temp="370:380:400" value="-1:1690000:703828"  />
             <scenario id="-5"  limiter="CPUFreqMax" step="0" temp="370:380:400" value="-1:1690000:1170380" />
             <scenario id="-4"  limiter="CPUFreqMax" step="0" temp="370:380:400" value="-1:1690000:1410322" />
@@ -225,7 +237,7 @@
             <scenario id="2"   limiter="CPUFreqMax" step="0" temp="370:380:400" value="-1:1930195:1844882" />
             <scenario id="3"   limiter="CPUFreqMax" step="0" temp="370:380:400" value="-1:2002177:1930195" />
             <scenario id="4"   limiter="CPUFreqMax"                             value="-1"                 />
-            <scenario name="BackgroundCpuset" temp="380:400:420" value="100:200:300" />
+            <scenario name="LimitHrr" value="-1" />
         </scenario_group>
 
         <scenario_group name="GameThermalGpuControl" tempType="LRP" >

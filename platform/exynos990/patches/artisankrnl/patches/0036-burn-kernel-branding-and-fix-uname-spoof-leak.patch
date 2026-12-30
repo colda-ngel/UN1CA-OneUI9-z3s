@@ -1,0 +1,86 @@
+--- a/arch/arm64/configs/exynos9830_defconfig	2026-12-29 18:27:53.710598266 +0000
++++ b/arch/arm64/configs/exynos9830_defconfig	2026-12-29 18:27:53.711171119 +0000
+@@ -29,7 +29,7 @@
+ #
+ CONFIG_INIT_ENV_ARG_LIMIT=32
+ # CONFIG_COMPILE_TEST is not set
+-CONFIG_LOCALVERSION="-LucaszTheKeRNeL-v1.0.0"
++CONFIG_LOCALVERSION="-BURN-Kernel_v1.0.0"
+ # CONFIG_LOCALVERSION_AUTO is not set
+ CONFIG_BUILD_SALT=""
+ CONFIG_HAVE_KERNEL_GZIP=y
+--- a/build.sh	2026-12-29 18:27:53.733878008 +0000
++++ b/build.sh	2026-12-29 18:27:53.733981701 +0000
+@@ -184,8 +184,8 @@
+ CMDLINE='androidboot.hardware=exynos990 loop.max_part=7'
+ HASHTYPE=sha1
+ HEADER_VERSION=2
+-OS_PATCH_LEVEL=2026-05
+-OS_VERSION=16.0.0
++OS_PATCH_LEVEL=2026-12
++OS_VERSION=17.0.0
+ PAGESIZE=2048
+ RAMDISK=build/out/$MODEL/ramdisk.cpio.gz
+ OUTPUT_FILE=build/out/$MODEL/boot.img
+--- a/kernel/sys.c	2026-12-29 18:27:53.765470226 +0000
++++ b/kernel/sys.c	2026-12-29 18:27:53.765759758 +0000
+@@ -1258,9 +1258,47 @@
+ extern struct static_key_false susfs_is_uname_spoof_buffer_set;
+ extern void susfs_spoof_uname(struct new_utsname* tmp);
+ #endif
++#ifndef CONFIG_FAKE_UNAME_NONE
++static bool should_override_legacy_bpf_uname(void)
++{
++	struct mm_struct *mm;
++	struct file *exe_file;
++	const char *name;
++	bool match = false;
++
++	if (current->flags & PF_KTHREAD)
++		return false;
++	if (from_kuid_munged(&init_user_ns, current_uid()) >= 10000)
++		return false;
++	if (task_pid_nr(current) != task_tgid_nr(current))
++		return false;
++
++	mm = get_task_mm(current);
++	if (!mm)
++		return false;
++	exe_file = get_mm_exe_file(mm);
++	mmput(mm);
++	if (!exe_file)
++		return false;
++
++	name = exe_file->f_path.dentry->d_name.name;
++	if (!strcmp(name, "bpfloader") ||
++	    !strcmp(name, "netbpfload") ||
++	    !strcmp(name, "netd") ||
++	    !strcmp(name, "uprobestats"))
++		match = true;
++
++	fput(exe_file);
++	return match;
++}
++#endif
++
+ SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)
+ {
+ 	struct new_utsname tmp;
++#ifndef CONFIG_FAKE_UNAME_NONE
++	bool spoof_legacy_bpf = should_override_legacy_bpf_uname();
++#endif
+ 
+ 	down_read(&uts_sem);
+ 	memcpy(&tmp, utsname(), sizeof(tmp));
+@@ -1269,10 +1307,7 @@
+ 		susfs_spoof_uname(&tmp);
+ #endif
+ #ifndef CONFIG_FAKE_UNAME_NONE
+-	if (!strncmp(current->comm, "bpfloader", 9) ||
+-	    !strncmp(current->comm, "netbpfload", 10) ||
+-	    !strncmp(current->comm, "netd", 4) ||
+-	    !strncmp(current->comm, "uprobestats", 11)) {
++	if (spoof_legacy_bpf) {
+ #if defined(CONFIG_FAKE_UNAME_5_4)
+ 		strcpy(tmp.release, "5.4.200");
+ #elif defined(CONFIG_FAKE_UNAME_5_10)

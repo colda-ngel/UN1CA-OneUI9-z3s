@@ -56,7 +56,7 @@ PREPARE_SCRIPT()
 
         TARGET_BUILD_INFO="$(READ_TARGET_FILES_BUILD_INFO "$TARGET_ZIP")" || exit 1
 
-        OUTPUT_FILE="$OUT_DIR/UN1CA_"
+        OUTPUT_FILE="$OUT_DIR/BURNinig_ROM_"
         OUTPUT_FILE+="$(grep "^version" <<< "$TARGET_BUILD_INFO" | cut -d "=" -f 2 -s)"
         OUTPUT_FILE+="_"
         OUTPUT_FILE+="$(date -d "@$(grep "^timestamp" <<< "$TARGET_BUILD_INFO" | cut -d "=" -f 2 -s)" "+%Y%m%d")"

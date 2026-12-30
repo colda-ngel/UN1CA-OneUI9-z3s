@@ -1,0 +1,5 @@
+id=csc_thl
+name=BURNinig ROM THL CSC & Call Recording
+author=BURNinig ROM
+priority=70
+description=Builds THL prism.img and optics.img based on S947B_THL with S948B_THL OXM CSC identity and verified call recording support.

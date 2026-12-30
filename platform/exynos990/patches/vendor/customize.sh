@@ -30,7 +30,49 @@ do
     DELETE_FROM_WORK_DIR "vendor" "$blob"
 done
 
-ADD_TO_WORK_DIR "p3sxxx" "vendor" "bin/hw/vendor.samsung.hardware.biometrics.face@3.0-service"
+ADD_TO_WORK_DIR "p3sxxx" "vendor" "bin/hw/vendor.samsung.hardware.biometrics.face@3.0-service" \
+    0 2000 755 "u:object_r:hal_face_default_exec:s0"
+SET_METADATA "vendor" "bin/hw/vendor.samsung.hardware.biometrics.face@3.0-service" \
+    0 2000 755 "u:object_r:hal_face_default_exec:s0"
+VENDOR_FILE_CONTEXTS="$WORK_DIR/vendor/etc/selinux/vendor_file_contexts"
+if [ -f "$VENDOR_FILE_CONTEXTS" ]; then
+    grep -q -F 'biometrics\.face@3\.0-service' "$VENDOR_FILE_CONTEXTS" || \
+        echo '/(vendor|system/vendor)/bin/hw/vendor\.samsung\.hardware\.biometrics\.face@3\.0-service u:object_r:hal_face_default_exec:s0' \
+            >> "$VENDOR_FILE_CONTEXTS"
+fi
+# Fix SIGSEGV (PC = 0x0) when sehAuthenticateWithPreivew calls past the 296-byte
+# Exynos 990 libFaceService.so vtable (offset #280 -> #96 IFaceService::authenticate).
+HEX_PATCH "$WORK_DIR/vendor/bin/hw/vendor.samsung.hardware.biometrics.face@3.0-service" \
+    "e91740b905030012e3630091088d40f9" \
+    "e91740b905030012e3630091083140f9" || true
+# Under Camera3 AIDL mode, force ExynosConfigFactory::isSupport2PD() to return 0
+# so libFaceService.so uses single-stream secureRGBConfig instead of legacy 2PD.
+if [[ "${EXYNOS990_CAMERA_AIDL:-1}" == "1" ]] && [ -f "$WORK_DIR/vendor/lib64/libsecfr_model.so" ]; then
+    python3 - "$WORK_DIR/vendor/lib64/libsecfr_model.so" <<'PY' || ABORT "Failed to patch libsecfr_model.so"
+import re, struct, subprocess, sys
+path = sys.argv[1]
+syms = subprocess.check_output(["nm", "-D", "--defined-only", path], text=True)
+m = re.search(r"^([0-9a-fA-F]+)\s+T\s+_ZN7android19ExynosConfigFactory12isSupport2PDEB?v$", syms, re.M)
+if not m:
+    m = re.search(r"^([0-9a-fA-F]+)\s+T\s+.*ExynosConfigFactory.*isSupport2PD.*", syms, re.M)
+if m:
+    vaddr = int(m.group(1), 16)
+    with open(path, "rb") as f:
+        buf = bytearray(f.read())
+    e_phoff = struct.unpack_from("<Q", buf, 32)[0]
+    e_phentsize, e_phnum = struct.unpack_from("<HH", buf, 54)
+    foff = None
+    for i in range(e_phnum):
+        p_type, _, p_offset, p_vaddr, _, p_filesz, _, _ = struct.unpack_from("<IIQQQQQQ", buf, e_phoff + i * e_phentsize)
+        if p_type == 1 and p_vaddr <= vaddr < p_vaddr + p_filesz:
+            foff = p_offset + (vaddr - p_vaddr)
+            break
+    if foff is not None and bytes(buf[foff:foff+8]) != bytes.fromhex("00008052c0035fd6"):
+        buf[foff:foff+8] = bytes.fromhex("00008052c0035fd6")
+        with open(path, "wb") as f:
+            f.write(buf)
+PY
+fi
 ADD_TO_WORK_DIR "$VIBRATOR_DONOR" "vendor" \
     "bin/hw/vendor.samsung.hardware.vibrator-service" \
     0 2000 755 "u:object_r:hal_vibrator_default_exec:s0"

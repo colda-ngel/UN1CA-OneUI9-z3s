@@ -1,0 +1,2 @@
+# Disabled for Exynos 990 (c2s): p3s_audio_hal provides HIDL 6.0 + ISehBluetoothAudioProvidersFactory@2.1,
+# and declaring AIDL bluetooth_audio.xml without an AIDL audio service deadlocks com.android.bluetooth in AServiceManager_waitForService.

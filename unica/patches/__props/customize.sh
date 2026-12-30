@@ -29,3 +29,31 @@ if [ -f "$WORK_DIR/system/system/system_ext/etc/build.prop" ]; then
         "$WORK_DIR/system/system/system_ext/etc/build.prop"
 fi
 unset _part
+
+# Enforce Google Play System Update date 2026-07-01 (1 July 2026)
+SET_PROP "system" "ro.build.version.mainline" "2026-07-01"
+_mm_patched=false
+for _mm_rel in \
+    "app/com.google.android.modulemetadata/com.google.android.modulemetadata.apk" \
+    "priv-app/com.google.android.modulemetadata/com.google.android.modulemetadata.apk" \
+    "app/ModuleMetadataGoogle/ModuleMetadataGoogle.apk" \
+    "priv-app/ModuleMetadataGoogle/ModuleMetadataGoogle.apk" \
+    "app/ModuleMetadata/ModuleMetadata.apk"; do
+    if [ -f "$WORK_DIR/product/$_mm_rel" ]; then
+        LOG "- Setting Google Play System Update versionName=2026-07-01 in product/$_mm_rel"
+        DECODE_APK "product" "$_mm_rel" || return 1
+        _mm_dir="$APKTOOL_DIR/product/$_mm_rel"
+        if [ -f "$_mm_dir/apktool.yml" ]; then
+            sed -i -E "s|^([[:space:]]*versionName:).*|\1 '2026-07-01'|" "$_mm_dir/apktool.yml"
+        fi
+        # Ensure stale oat artifacts next to the APK cannot confuse PackageManager
+        DELETE_FROM_WORK_DIR "product" "$(dirname "$_mm_rel")/oat"
+        _mm_patched=true
+        break
+    fi
+done
+if ! $_mm_patched; then
+    ABORT "ModuleMetadata APK not found in product/"
+    return 1
+fi
+unset _mm_rel _mm_dir _mm_patched

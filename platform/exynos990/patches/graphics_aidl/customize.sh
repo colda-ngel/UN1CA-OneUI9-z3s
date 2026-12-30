@@ -211,6 +211,17 @@ INSTALL_COMPOSER3()
         ADD_TO_WORK_DIR "$GRAPHICS_PREBUILT" "vendor" "$BRIDGE_FILE" \
             0 0 644 "u:object_r:vendor_file:s0" || return 1
     done
+    if command -v patchelf >/dev/null 2>&1; then
+        for BRIDGE_FILE in \
+            "lib64/android.hardware.common-V2-ndk.so" \
+            "lib64/android.hardware.graphics.common-V7-ndk.so"; do
+            if [ -f "$WORK_DIR/vendor/$BRIDGE_FILE" ] && \
+               ! patchelf --print-needed "$WORK_DIR/vendor/$BRIDGE_FILE" 2>/dev/null | grep -qx "libcomposer3_cxxshim.so"; then
+                LOG "- Adding libcomposer3_cxxshim.so dependency to $(basename "$BRIDGE_FILE")"
+                patchelf --add-needed "libcomposer3_cxxshim.so" "$WORK_DIR/vendor/$BRIDGE_FILE" || return 1
+            fi
+        done
+    fi
     for BRIDGE_FILE in \
         "etc/init/android.hardware.graphics.composer3-service.exynos990.rc" \
         "etc/init/android.hardware.graphics.composer@2.3-service.rc" \

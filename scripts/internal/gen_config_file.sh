@@ -473,6 +473,7 @@ fi
     GET_BUILD_VAR "ROM_OTA_ENABLED" "true"
     GET_BUILD_VAR "ROM_OTA_URL" "https://raw.githubusercontent.com/lucaszthelarper/UN1CA-seventeen-essi-s5e9830/refs/heads/seventeen/ota/manifest.json"
     GET_BUILD_VAR "ROM_VERSION"
+    GET_BUILD_VAR "ROM_CODENAME" "Intense"
     GET_BUILD_VAR "ROM_BUILD_TIMESTAMP" "$(date +%s)"
     GET_BUILD_VAR "SOURCE_FIRMWARE"
     if [ "${#SOURCE_EXTRA_FIRMWARES[@]}" -ge 1 ]; then

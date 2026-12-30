@@ -160,6 +160,10 @@ APPLY_KERNEL_PATCHES()
             [[ -f "$KPATCH" ]] || continue
             if [[ "$(basename "$KPATCH")" == *"kernelsu-sepolicy-fix"* ]]; then
                 APPLY_PATCH_ONCE "$KERNEL_TMP_DIR/KernelSU-Next" "$KPATCH" "$(basename "$KPATCH")" "true"
+            elif [[ "$(basename "$KPATCH")" == 0008-* ]] || \
+                    [[ "$(basename "$KPATCH")" == 0015-* ]] || \
+                    [[ "$(basename "$KPATCH")" == *"0036-burn-kernel-branding"* ]]; then
+                APPLY_PATCH_ONCE "$KERNEL_TMP_DIR" "$KPATCH" "$(basename "$KPATCH")" "true"
             else
                 APPLY_PATCH_ONCE "$KERNEL_TMP_DIR" "$KPATCH" "$(basename "$KPATCH")" "false"
             fi
@@ -250,6 +254,8 @@ REPLACE_KERNEL_BINARIES()
         LOG "- Syncing source code..."
         git fetch --all
         git reset --hard FETCH_HEAD
+        git clean -fd -- arch block certs crypto drivers firmware fs include init ipc kernel lib mm net samples scripts security sound tools usr virt
+        git submodule foreach --recursive 'git reset --hard && git clean -fd'
         git submodule update --init --recursive
         cd - > /dev/null || return 1
     else

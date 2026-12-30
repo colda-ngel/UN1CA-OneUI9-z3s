@@ -6,9 +6,9 @@
 # Galaxy S26+ (Exynos 2600) (One UI 9)
 # Keep the tested S947B release pinned so framework/display behaviour is
 # reproducible instead of silently moving with monthly FUS updates.
-SOURCE_FIRMWARE="SM-S947B/EUX/350330051234562"
+SOURCE_FIRMWARE="SM-S947B/THL/350330051234562"
 SOURCE_FIRMWARE_VERSION=""
-SOURCE_EXTRA_FIRMWARES=()
+SOURCE_EXTRA_FIRMWARES=("SM-S948B/THL/350468791234563")
 SOURCE_PLATFORM_SDK_VERSION=37
 # S947B uses Android 17 (platform SDK 37), ships with vendor API 36, and
 # exposes the frozen board API level used by its build properties.

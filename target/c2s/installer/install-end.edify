@@ -1,5 +1,9 @@
 
 # target/c2s/installer/install-end.edify
 if is_substring("N985F", getprop("ro.bootloader")) then
-    package_extract_file("dtbo_lte.img", "/dev/block/by-name/dtbo");
+    assert(package_extract_file("dtbo_lte.img", "/dev/block/by-name/dtbo"));
 endif;
+
+ui_print("Installing THL CSC (prism & optics)...");
+assert(package_extract_file("prism.img", "/dev/block/by-name/prism"));
+assert(package_extract_file("optics.img", "/dev/block/by-name/optics"));
